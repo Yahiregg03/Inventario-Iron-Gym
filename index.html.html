@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Inventario del gimnasio</title>
+<meta name="claude:search" content="Aplicación de inventario para tienda de un gimnasio. Permite recibir turno contando productos, registrar ventas y surtidos, cerrar turno y ver el historial por empleado con diferencias. Parecido a un punto de venta sencillo.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--tx:#16181d;--mu:#6b7280;--ac:#e8590c;--ac2:#fff;--ok:#2f9e44;--bad:#e03131;--bd:#e3e5ea;color-scheme:light;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121316;--card:#1d1f24;--tx:#f1f2f4;--mu:#9aa0ab;--bd:#2d3037;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#121316;--card:#1d1f24;--tx:#f1f2f4;--mu:#9aa0ab;--bd:#2d3037;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding-bottom:80px}
+main{max-width:640px;margin:0 auto;padding:12px}
+h1{font-size:20px;margin:8px 0 12px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px;margin-bottom:12px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--bd);padding-bottom:env(safe-area-inset-bottom,0px)}
+nav button{flex:1;border:0;background:none;color:var(--mu);padding:14px 4px;font-size:15px;font-weight:600}
+nav button.on{color:var(--ac)}
+.row{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--bd)}
+.row:last-child{border-bottom:0}
+.row .n{flex:1;min-width:0}.row .n small{display:block;color:var(--mu);font-size:13px}
+button.b,input{font:inherit}
+.b{border:0;border-radius:10px;background:var(--ac);color:var(--ac2);padding:12px 16px;font-weight:700}
+.b.g{background:var(--bd);color:var(--tx)}
+.b.w{width:100%}
+.q{width:44px;height:44px;border-radius:12px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font-size:22px;font-weight:700}
+.q.p{background:var(--ac);color:#fff;border-color:var(--ac)}
+input[type=text],input[type=number]{border:1px solid var(--bd);background:var(--bg);color:var(--tx);border-radius:10px;padding:10px;width:100%}
+input.c{width:70px;text-align:center}
+.mu{color:var(--mu)}.ok{color:var(--ok)}.bad{color:var(--bad)}
+.tot{font-size:26px;font-weight:800}
+.seg{display:flex;gap:6px;margin-bottom:10px}.seg .b{flex:1;padding:10px}
+.tag{display:inline-block;border-radius:8px;padding:2px 8px;font-size:12px;font-weight:700;background:var(--bd)}
+details{border-top:1px solid var(--bd);padding:8px 0}summary{cursor:pointer;font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:4px 2px;text-align:left}td:last-child,th:last-child{text-align:right}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<nav id="nav"></nav>
+<script>
+var KEY="gym_inv_v1";
+var DEF=[["Oblea",20],["Gomitas",15],["Maicitos",25],["Platanitos",25],["Barra",25],["Galleta",35],["Scoop prote",15],["Scoop pre",25],["Scoop creatina",10],["Toalla",20],["Agua chica",15],["Agua grande",20],["Monster",40],["Electrolit",35]];
+var S=load();var view="turno",mode="venta",phase="main",draft={},who="";
+function load(){try{var r=localStorage.getItem(KEY);if(r)return JSON.parse(r)}catch(e){}
+return{p:DEF.map(function(d){return{n:d[0],pr:d[1],st:0}}),cur:null,hist:[]}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function $(id){return document.getElementById(id)}
+function esc(t){return String(t).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function money(n){return "$"+n}
+function fmt(t){var d=new Date(t);return d.toLocaleDateString("es-MX",{day:"2-digit",month:"short"})+" "+d.toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"})}
+function soldTotal(sales){var t=0;S.p.forEach(function(p,i){t+=(sales[i]||0)*p.pr});return t}
+function nav(){var t=[["turno","Turno"],["inv","Inventario"],["hist","Historial"]];
+$("nav").innerHTML=t.map(function(x){return '<button class="'+(view==x[0]?"on":"")+'" onclick="go(\''+x[0]+'\')">'+x[1]+'</button>'}).join("")}
+function go(v){view=v;phase="main";render()}
+function render(){nav();var h="";
+if(view=="turno")h=S.cur?(phase=="close"?closeV():shiftV()):startV();
+else if(view=="inv")h=invV();else h=histV();
+$("app").innerHTML=h}
+
+/* ---- Recibir turno ---- */
+function startV(){
+if(!draft.s){draft.s={};S.p.forEach(function(p,i){draft.s[i]=p.st})}
+var h='<h1>Recibir turno</h1><div class="card"><label class="mu">Nombre del empleado</label><input type="text" id="who" value="'+esc(who)+'" oninput="who=this.value" placeholder="Tu nombre"></div>';
+h+='<div class="card"><b>Cuenta lo que recibes</b><div class="mu" style="font-size:13px;margin-bottom:6px">Lo que dejó el turno anterior aparece como esperado. Corrige si no coincide.</div>';
+S.p.forEach(function(p,i){h+='<div class="row"><div class="n">'+esc(p.n)+'<small>Esperado: '+p.st+'</small></div><span id="d'+i+'" class="tag"></span><input class="c" type="number" inputmode="numeric" min="0" value="'+draft.s[i]+'" oninput="cnt(\'s\','+i+',this.value)"></div>'});
+h+='</div><button class="b w" onclick="startShift()">Iniciar turno</button>';
+setTimeout(function(){S.p.forEach(function(p,i){diff(i,p.st,draft.s[i])})},0);return h}
+function cnt(k,i,v){draft[k][i]=Math.max(0,parseInt(v)||0);var e=k=="s"?S.p[i].st:expected(i);diff(i,e,draft[k][i])}
+function diff(i,e,v){var el=$("d"+i);if(!el)return;var d=v-e;el.textContent=d==0?"OK":(d>0?"+"+d:d);el.className="tag "+(d==0?"ok":"bad")}
+function startShift(){var n=who.trim();if(!n){toast("Escribe tu nombre");return}
+var diffs={},start={};S.p.forEach(function(p,i){start[i]=draft.s[i];if(draft.s[i]!=p.st)diffs[i]=draft.s[i]-p.st;p.st=draft.s[i]});
+S.cur={emp:n,t0:Date.now(),start:start,recvDiff:diffs,sales:{},restock:{}};draft={};save();render()}
+
+/* ---- Turno abierto ---- */
+function shiftV(){var c=S.cur;
+var h='<h1>Turno de '+esc(c.emp)+'</h1><div class="card"><span class="mu">Vendido en este turno</span><div class="tot">'+money(soldTotal(c.sales))+'</div><span class="mu">Inicio: '+fmt(c.t0)+'</span></div>';
+h+='<div class="seg"><button class="b '+(mode=="venta"?"":"g")+'" onclick="mode=\'venta\';render()">Venta</button><button class="b '+(mode=="surtir"?"":"g")+'" onclick="mode=\'surtir\';render()">Surtido</button></div><div class="card">';
+S.p.forEach(function(p,i){var s=c.sales[i]||0,r=c.restock[i]||0;
+h+='<div class="row"><div class="n">'+esc(p.n)+' <span class="mu">'+money(p.pr)+'</span><small>Hay: <b>'+p.st+'</b> · Vendidas: '+s+(r?' · Surtidas: '+r:'')+'</small></div>'+ctl(i)+'</div>'});
+h+='</div><button class="b w" onclick="phase=\'close\';draft={};render()">Cerrar turno</button>';return h}
+var cw=0;
+function toast(m){var e=document.createElement("div");e.textContent=m;e.style.cssText="position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom,0px));background:#222;color:#fff;padding:12px;border-radius:12px;text-align:center;z-index:9";document.body.appendChild(e);setTimeout(function(){e.remove()},2200)}
+function ctl(i){if(mode=="venta")return '<button class="q" onclick="adj('+i+',-1)">−</button><button class="q p" onclick="adj('+i+',1)">+</button>';return '<input class="c" type="number" inputmode="numeric" id="r'+i+'" placeholder="Cant."><button class="q p" style="width:auto;padding:0 12px;font-size:15px" onclick="addR('+i+')">Agregar</button>'}
+function addR(i){var c=S.cur,p=S.p[i],v=parseInt($("r"+i).value);if(!v){toast("Escribe la cantidad que llegó");return}var r=(c.restock[i]||0)+v;if(r<0||p.st+v<0){toast("Cantidad no válida");return}c.restock[i]=r;p.st+=v;save();render();toast(p.n+": "+(v>0?"+":"")+v)}
+function weekKey(t){var d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getTime()}
+function ds(t){return new Date(t).toLocaleDateString("es-MX",{day:"2-digit",month:"short"})}
+function weekHead(wk){var n=0,tot=0;S.hist.forEach(function(x){if(weekKey(x.t0)==wk){n++;tot+=x.total}});return '<div style="display:flex;justify-content:space-between;align-items:center;margin:14px 0 6px;gap:8px"><div><b>Semana del '+ds(wk)+' al '+ds(wk+6.5*864e5)+'</b><div class="mu" style="font-size:13px">'+n+' turnos · '+money(tot)+'</div></div>'+(cw==wk?'<div style="white-space:nowrap"><button class="b" style="background:var(--bad);padding:8px 12px" onclick="doDel('+wk+')">Sí, borrar</button> <button class="b g" style="padding:8px 12px" onclick="cw=0;render()">No</button></div>':'<button class="b g" style="padding:8px 12px" onclick="cw='+wk+';render()">Borrar semana</button>')+'</div>'}
+function doDel(wk){S.hist=S.hist.filter(function(x){return weekKey(x.t0)!=wk});cw=0;save();render();toast("Semana borrada")}
+function adj(i,d){var c=S.cur,p=S.p[i];
+if(mode=="venta"){var s=(c.sales[i]||0)+d;if(s<0)return;if(d>0&&p.st<=0){toast("No hay "+p.n+" en inventario");return}c.sales[i]=s;p.st-=d}
+else{var r=(c.restock[i]||0)+d;if(r<0)return;c.restock[i]=r;p.st+=d}
+save();render()}
+
+/* ---- Cerrar turno ---- */
+function expected(i){return S.p[i].st}
+function closeV(){
+if(!draft.e){draft.e={};S.p.forEach(function(p,i){draft.e[i]=p.st})}
+var h='<h1>Cerrar turno</h1><div class="card"><span class="mu">Total vendido</span><div class="tot">'+money(soldTotal(S.cur.sales))+'</div></div>';
+h+='<div class="card"><b>Cuenta lo que dejas</b><div class="mu" style="font-size:13px;margin-bottom:6px">Esperado = inicio − ventas + surtido.</div>';
+S.p.forEach(function(p,i){h+='<div class="row"><div class="n">'+esc(p.n)+'<small>Esperado: '+p.st+'</small></div><span id="d'+i+'" class="tag"></span><input class="c" type="number" inputmode="numeric" min="0" value="'+draft.e[i]+'" oninput="cnt(\'e\','+i+',this.value)"></div>'});
+h+='</div><button class="b w" onclick="closeShift()">Confirmar y entregar</button><button class="b g w" style="margin-top:8px" onclick="phase=\'main\';render()">Volver</button>';
+setTimeout(function(){S.p.forEach(function(p,i){diff(i,p.st,draft.e[i])})},0);return h}
+function closeShift(){var c=S.cur,diffs={},end={};
+S.p.forEach(function(p,i){end[i]=draft.e[i];if(draft.e[i]!=p.st)diffs[i]=draft.e[i]-p.st;p.st=draft.e[i]});
+var snap=S.p.map(function(p){return{n:p.n,pr:p.pr}});
+S.hist.unshift({emp:c.emp,t0:c.t0,t1:Date.now(),start:c.start,end:end,sales:c.sales,restock:c.restock,recvDiff:c.recvDiff,endDiff:diffs,total:soldTotal(c.sales),prods:snap});
+S.cur=null;draft={};who="";phase="main";save();view="hist";render()}
+
+/* ---- Inventario ---- */
+function invV(){var tot=0,h='<h1>Inventario actual</h1><div class="card">';
+S.p.forEach(function(p,i){tot+=p.st*p.pr;
+h+='<div class="row"><div class="n">'+esc(p.n)+'<small>Precio</small></div><input class="c" type="number" inputmode="numeric" min="0" value="'+p.pr+'" onchange="setPr('+i+',this.value)"><b style="width:44px;text-align:right" class="'+(p.st<=3?"bad":"")+'">'+p.st+'</b></div>'});
+h+='</div><div class="card"><span class="mu">Valor del inventario a precio de venta</span><div class="tot">'+money(tot)+'</div></div><div class="card"><b>Agregar producto nuevo</b><div class="row"><input type="text" id="np" placeholder="Nombre"></div><div class="row"><input type="number" id="npr" inputmode="numeric" placeholder="Precio $"><input type="number" id="nst" inputmode="numeric" placeholder="Cantidad inicial"></div><button class="b w" onclick="addProd()">Agregar</button></div><div class="mu" style="font-size:13px">Rojo = quedan 3 o menos. Los precios se editan aquí. El stock cambia al recibir turno, vender, surtir y cerrar.</div>';return h}
+function addProd(){var n=$("np").value.trim(),pr=parseInt($("npr").value),st=parseInt($("nst").value)||0;if(!n||isNaN(pr)||pr<0||st<0){toast("Escribe nombre y precio");return}S.p.push({n:n,pr:pr,st:st});if(S.cur)S.cur.start[S.p.length-1]=st;draft={};save();render();toast(n+" agregado")}
+function setPr(i,v){S.p[i].pr=Math.max(0,parseInt(v)||0);save();render()}
+
+/* ---- Historial ---- */
+function histV(){var h='<h1>Historial de turnos</h1>';
+if(!S.hist.length)return h+'<div class="card mu">Aún no hay turnos cerrados.</div>';
+var lastW=0;S.hist.forEach(function(x,k){var wk=weekKey(x.t0);if(wk!=lastW){lastW=wk;h+=weekHead(wk)}
+var nd=Object.keys(x.recvDiff).length+Object.keys(x.endDiff).length;
+h+='<div class="card"><div style="display:flex;justify-content:space-between"><b>'+esc(x.emp)+'</b><b>'+money(x.total)+'</b></div><div class="mu" style="font-size:13px">'+fmt(x.t0)+' → '+fmt(x.t1)+'</div>'+(nd?'<span class="tag bad">Diferencias de conteo</span>':'<span class="tag ok">Todo cuadró</span>')+'<details><summary>Ver detalle</summary><table><tr><th>Producto</th><th>Ini</th><th>Vend</th><th>Fin</th></tr>';
+x.prods.forEach(function(p,i){var s=x.sales[i]||0,r=x.restock[i]||0,rd=x.recvDiff[i],ed=x.endDiff[i];
+h+='<tr><td>'+esc(p.n)+(r?' <span class="mu">(+'+r+' surt.)</span>':'')+'</td><td>'+x.start[i]+(rd?' <span class="bad">('+(rd>0?"+":"")+rd+' al recibir)</span>':'')+'</td><td>'+s+'</td><td>'+x.end[i]+(ed?' <span class="bad">('+(ed>0?"+":"")+ed+')</span>':'')+'</td></tr>'});
+h+='</table></details></div>'});
+h+='<button class="b g w" onclick="copyRep()">Copiar reporte</button>';return h}
+function copyRep(){var t=S.hist.map(function(x){var l=[x.emp+" | "+fmt(x.t0)+" a "+fmt(x.t1)+" | Total "+money(x.total)];
+x.prods.forEach(function(p,i){if(x.sales[i])l.push("  "+p.n+": "+x.sales[i]+" vendidas")});return l.join("\n")}).join("\n\n");
+try{navigator.clipboard.writeText(t).then(function(){toast("Reporte copiado")},function(){toast("No se pudo copiar")})}catch(e){toast("No se pudo copiar")}}
+render();
+</script>
+</body>
+</html>
